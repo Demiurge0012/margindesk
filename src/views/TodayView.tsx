@@ -1,0 +1,31 @@
+import type { Area, ShopData } from '../types';
+import { agreementAnalysis, buildOwnerDigest, daysBetween, downloadText, jobBlocker, money } from '../domain';
+import { AreaLabel, Icon, SectionHeader, Status, ViewHeader } from '../ui';
+import { copyText } from '../DraftDrawer';
+
+type AttentionRow = { area: Area; id: string; title: string; detail: string; amount?: string; tone: 'bad' | 'warn' };
+function attention(data: ShopData): AttentionRow[] {
+  return [
+    ...data.jobs.filter((j) => jobBlocker(j, data.parts)).map((j): AttentionRow => ({ area: 'cash', id: j.id, title: j.customer, detail: `${jobBlocker(j, data.parts)} · ${j.description}`, amount: money(j.amount), tone: j.status === 'completed' ? 'warn' : 'bad' })),
+    ...data.invoices.filter((i) => i.status !== 'paid' && i.status !== 'draft' && daysBetween(i.dueOn) > 0).map((i): AttentionRow => ({ area: 'cash', id: i.id, title: i.customer, detail: `Payment ${daysBetween(i.dueOn)} days overdue`, amount: money(i.amount), tone: 'bad' })),
+    ...data.parts.filter((p) => p.status === 'late').map((p): AttentionRow => ({ area: 'parts', id: p.id, title: p.vendor, detail: `${p.item} · ${p.jobId} waiting`, amount: money(p.cost), tone: 'bad' })),
+    ...data.dispatchQueue.map((q): AttentionRow => ({ area: 'dispatch', id: q.id, title: q.customer, detail: q.title, tone: q.dueHour <= 14 ? 'bad' : 'warn' })),
+    ...data.estimates.filter((e) => e.status === 'sent' && daysBetween(e.lastContactOn) >= 5).map((e): AttentionRow => ({ area: 'estimates', id: e.id, title: e.customer, detail: `No contact in ${daysBetween(e.lastContactOn)} days`, amount: money(e.amount), tone: 'warn' })),
+    ...data.agreements.filter((a) => agreementAnalysis(a).marginPercent < 35).map((a): AttentionRow => ({ area: 'agreements', id: a.id, title: a.customer, detail: `${agreementAnalysis(a).marginPercent}% gross margin below target`, amount: money(a.revenue), tone: a.revenue < agreementAnalysis(a).cost ? 'bad' : 'warn' })),
+  ];
+}
+export function TodayView({ data, goTo, notify }: { data: ShopData; goTo: (area: Area) => void; notify: (message: string) => void }) {
+  const ready = data.jobs.filter((j) => jobBlocker(j, data.parts) === 'Needs invoice').reduce((s, j) => s + j.amount, 0);
+  const overdue = data.invoices.filter((i) => i.status !== 'paid' && i.status !== 'draft' && daysBetween(i.dueOn) > 0).reduce((s, i) => s + i.amount, 0);
+  const estimates = data.estimates.filter((e) => e.status === 'sent' || e.status === 'follow-up-queued').reduce((s, e) => s + e.amount, 0);
+  const uplift = data.agreements.reduce((s, a) => s + Math.max(0, agreementAnalysis(a).targetPrice - a.revenue), 0);
+  const rows = attention(data);
+  const digest = buildOwnerDigest(data);
+  return <><ViewHeader eyebrow="SATURDAY, DECEMBER 26 · DEMO SHOP" title="Good morning. Here’s what is stuck." description="One queue for cash, commitments, and coordination—with source records behind every number." action={<button className="button primary" onClick={async () => { await copyText(digest); notify('Owner briefing copied. No external message was sent.'); }}><Icon name="copy" size={17}/> Copy owner briefing</button>}/>
+    <div className="metric-strip"><button onClick={() => goTo('cash')}><span>Overdue receivables<Icon name="arrow" size={17}/></span><strong>{money(overdue)}</strong><small>Across {data.invoices.filter((i) => i.status !== 'paid' && i.status !== 'draft' && daysBetween(i.dueOn) > 0).length} invoices</small></button><button onClick={() => goTo('cash')}><span>Ready to invoice<Icon name="arrow" size={17}/></span><strong>{money(ready)}</strong><small>Completed and clear of blockers</small></button><button onClick={() => goTo('estimates')}><span>Open estimates<Icon name="arrow" size={17}/></span><strong>{money(estimates)}</strong><small>{data.estimates.filter((e) => e.status === 'sent' || e.status === 'follow-up-queued').length} await a decision</small></button><button onClick={() => goTo('agreements')}><span>Price gap to 35% target<Icon name="arrow" size={17}/></span><strong>{money(uplift)}</strong><small>Annualized; not guaranteed savings</small></button></div>
+    <div className="overview-columns"><section className="panel attention-panel"><SectionHeader title="Needs a decision" detail={`${rows.length} source-based exceptions · synthetic books`} badge="Owner review"/><div className="attention-list">{rows.length === 0 ? <div className="empty-state"><h3>Nothing needs attention</h3><p>The current synthetic queue is clear.</p></div> : rows.map((row) => <button className="attention-row" onClick={() => goTo(row.area)} key={`${row.area}-${row.id}`}><span className={`priority-marker ${row.tone}`}><Icon name="alert" size={17}/></span><span className="attention-copy"><span><AreaLabel area={row.area}/><strong>{row.id}</strong></span><h3>{row.title}</h3><p>{row.detail}</p></span><span className="attention-value">{row.amount && <strong>{row.amount}</strong>}<Icon name="arrow" size={18}/></span></button>)}</div></section>
+      <aside className="overview-side"><section className="panel operating-panel"><span className="eyebrow">OPERATING RULES</span><h2>Assist. Never improvise.</h2><ul><li><Icon name="check" size={16}/><span>People approve every external action.</span></li><li><Icon name="check" size={16}/><span>Money and dates come from records.</span></li><li><Icon name="check" size={16}/><span>No invented win probabilities or savings.</span></li><li><Icon name="check" size={16}/><span>Demo data stays in this browser.</span></li></ul></section>
+        <section className="panel activity-panel"><SectionHeader title="Action log" detail="Newest demo activity first"/>{data.activities.slice(0, 5).map((activity) => <div className="activity" key={activity.id}><span className="activity-time">{activity.at.slice(11, 16)}</span><p>{activity.text}</p></div>)}<button className="text-link" onClick={() => { downloadText('margindesk-demo-action-log.txt', data.activities.map((a) => `${a.at} · ${a.area} · ${a.text}`).join('\n')); }}>Download action log <Icon name="download" size={16}/></button></section></aside></div>
+    <p className="safe-footnote"><Status tone="neutral">Synthetic demo</Status> All customer names, jobs, costs, and amounts are illustrative. No system is connected and no claimed revenue has been recovered.</p>
+  </>;
+}
