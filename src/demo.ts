@@ -17,14 +17,14 @@ export const demoData: ShopData = {
     { id: 'INV-1054', jobId: 'JOB-2367', customer: 'Hartley Foods', amount: 9320, dueOn: '2026-12-29', issuedOn: '2026-12-14', status: 'sent' },
   ],
   estimates: [
-    { id: 'EST-882', customer: 'Eastside Grocers', title: 'Case lineup controls retrofit', amount: 14850, sentOn: '2026-12-10', lastContactOn: '2026-12-10', status: 'sent' },
-    { id: 'EST-879', customer: 'Hartley Foods', title: 'Walk-in box replacement', amount: 6400, sentOn: '2026-12-16', lastContactOn: '2026-12-19', status: 'sent' },
-    { id: 'EST-887', customer: 'Grove Medical', title: 'Two rooftop unit replacements', amount: 23280, sentOn: '2026-12-22', lastContactOn: '2026-12-22', status: 'sent' },
+    { id: 'EST-882', customer: 'Eastside Grocers', title: 'Case lineup controls retrofit', amount: 14850, requiredSkill: 'Controls', sentOn: '2026-12-10', lastContactOn: '2026-12-10', status: 'sent' },
+    { id: 'EST-879', customer: 'Hartley Foods', title: 'Walk-in box replacement', amount: 6400, requiredSkill: 'Refrigeration', sentOn: '2026-12-16', lastContactOn: '2026-12-19', status: 'sent' },
+    { id: 'EST-887', customer: 'Grove Medical', title: 'Two rooftop unit replacements', amount: 23280, requiredSkill: 'HVAC', sentOn: '2026-12-22', lastContactOn: '2026-12-22', status: 'sent' },
   ],
   parts: [
-    { id: 'PO-771', po: 'VP-44218', vendor: 'United Refrigeration', item: 'EC evaporator fan motor', jobId: 'JOB-2382', expectedOn: '2026-12-22', cost: 1280, status: 'late' },
-    { id: 'PO-772', po: 'VP-44231', vendor: 'Ferguson HVAC', item: 'Three thermal expansion valves', jobId: 'JOB-2384', expectedOn: '2026-12-29', cost: 642, status: 'on-order' },
-    { id: 'PO-773', po: 'VP-44235', vendor: 'Johnstone Supply', item: 'Low-pressure transducer, 0–500 psi', jobId: 'JOB-2385', expectedOn: '2026-12-24', cost: 218, status: 'late' },
+    { id: 'PO-771', po: 'VP-44218', vendor: 'United Refrigeration', item: 'EC evaporator fan motor', jobId: 'JOB-2382', expectedOn: '2026-12-22', cost: 1280, status: 'late', requiredSkill: 'Refrigeration' },
+    { id: 'PO-772', po: 'VP-44231', vendor: 'Ferguson HVAC', item: 'Three thermal expansion valves', jobId: 'JOB-2384', expectedOn: '2026-12-29', cost: 642, status: 'on-order', requiredSkill: 'Refrigeration' },
+    { id: 'PO-773', po: 'VP-44235', vendor: 'Johnstone Supply', item: 'Low-pressure transducer, 0–500 psi', jobId: 'JOB-2385', expectedOn: '2026-12-24', cost: 218, status: 'late', requiredSkill: 'Refrigeration' },
   ],
   agreements: [
     { id: 'AGR-102', customer: 'Mercer Cold Storage', renewalOn: '2027-01-15', revenue: 24000, laborHours: 148, hourlyCost: 82, partsCost: 4120, travelCost: 1650, emergencyCost: 1900, status: 'active' },

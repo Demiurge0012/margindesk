@@ -15,6 +15,19 @@ export function validateDraftRequest(body, configuredCode) {
   if (typeof body.recipient !== 'string' || body.recipient.length > 300) return 'Invalid recipient.';
   return null;
 }
+export function preserveDraftFacts(original, revised) {
+  const patterns = [
+    { pattern: /[A-Z]{2,10}-\d+/g, label: 'identifier' },
+    { pattern: /\$[\d,]+(?:\.\d{1,2})?/g, label: 'amount' },
+    { pattern: /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:,\s*\d{4})?\b|\b\d{4}-\d{2}-\d{2}\b/g, label: 'date' },
+    { pattern: /\b\d+(?:\.\d+)?\b/g, label: 'number' },
+  ];
+  for (const { pattern, label } of patterns) {
+    const before = (original.match(pattern) || []).sort();
+    const after = (revised.match(pattern) || []).sort();
+    if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error(`A draft ${label} changed; original draft preserved.`);
+  }
+}
 export async function handler(req, res) {
   if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json({ error: 'Method not allowed.' }); }
   let body;
@@ -40,8 +53,9 @@ export async function handler(req, res) {
     const output = JSON.parse(responseBody.output_text);
     const revised = output.body.trim();
     if (!revised || revised.length > 1500) throw new Error('Provider returned an unsafe draft length.');
-    for (const token of body.body.match(/(?:INV|EST|PO|JOB|AGR|REQ)-\d+/g) || []) if (!revised.includes(token)) throw new Error('An identifier was dropped; original draft preserved.');
-    for (const amount of body.body.match(/\$[\d,]+(?:\.\d{2})?/g) || []) if (!revised.includes(amount)) throw new Error('An amount changed; original draft preserved.');
+    if (!body.recipient.trim()) throw new Error('Draft recipient is required.');
+    preserveDraftFacts(`${body.recipient}\n${body.body}`, revised);
+    if (body.kind === 'agreement' && !revised.includes('Internal proposal only — not a customer notice.')) throw new Error('Internal review status changed; original draft preserved.');
     return res.status(200).json({ body: revised, reviewedByHuman: false });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Drafting failed';

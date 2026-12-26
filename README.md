@@ -6,12 +6,12 @@
 
 ## Modules
 
-- **Cash & closeout:** completed-job billing blockers, customer PO requests, draft invoice approval, overdue receivables, and reminder drafting.
-- **Estimate follow-up:** age and last-contact tracking, customer follow-up drafts, and accepted-estimate → job → dispatch linkage.
+- **Cash & closeout:** completed-job billing blockers, customer PO requests and references supplied by the office, separate draft creation and issued-invoice approval, overdue receivables, and reminder drafting. Draft approvals remain visible in the owner queue.
+- **Estimate follow-up:** age and last-contact tracking, customer follow-up drafts, and accepted-estimate → job → planning review → dispatch linkage. Accepted jobs need confirmed site, skill, cost, hours, travel, deadline, and PO status before assignment.
 - **Parts & purchasing:** vendor promise dates, linked job blockers, physical-receipt confirmation, and receipt → dispatch linkage.
 - **Agreement margin:** annual recorded labor, parts, travel, and emergency-cost reconciliation; deterministic target pricing at 35% gross margin; internal-only repricing proposals.
-- **Dispatch exceptions:** skill-compatible recommendations using assigned hours, travel load, due windows, and regular-hours limits. The dispatcher confirms each assignment.
-- **Owner briefing:** every figure traces to the record store; latest actions are downloadable.
+- **Dispatch exceptions:** skill-compatible next-slot suggestions using assigned hours and travel estimates, with visible deadline and overtime warnings. The dispatcher confirms each assignment.
+- **Owner briefing:** every figure traces to the record store, including draft invoices awaiting approval; latest actions are downloadable.
 
 ## Hard release boundary
 
@@ -39,11 +39,11 @@ npx playwright install chromium  # first browser-test setup
 npm run test:e2e
 ```
 
-Unit coverage includes source-tied metrics, closeout blockers, draft vs. issued separation, no-send semantics, accepted estimate linkage, receipt and dispatch linkage, agreement economics, and the protected AI drafting API. Browser coverage exercises desktop/mobile closeout, reminders, estimates, agreements, receipt → dispatch, persistence, and responsive overflow.
+Unit coverage includes source-tied metrics, monetary cents, closeout blockers, PO references, draft vs. issued separation, no-send semantics, truthful last-contact dates, accepted estimate planning, source-record technician skills, deadline warnings, receipt and dispatch linkage, agreement economics, and the protected AI drafting API. Browser coverage exercises desktop/mobile closeout, keyboard focus, reminders, estimates, agreements, receipt → dispatch, accepted-job planning, persistence, and responsive overflow.
 
 ## Optional live language assistance
 
-The public static demo uses deterministic templates. The optional server-side `api/draft.js` is protected by `MARGINDESK_ACCESS_CODE`; it can rephrase a reviewed draft without changing identifiers or dollar amounts. It cannot send mail, issue invoices, or take shop actions.
+The public static demo uses deterministic templates. The optional server-side `api/draft.js` is protected by `MARGINDESK_ACCESS_CODE`; it can rephrase a reviewed draft and rejects changed identifiers, dollar amounts, recognized calendar dates, or number tokens. Agreement drafts must retain their internal-review label. A person must still review the wording and source facts. The endpoint cannot send mail, issue invoices, or take shop actions.
 
 For a **protected Vercel full-stack deployment**, use host secrets—never source code or chat:
 

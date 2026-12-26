@@ -1,7 +1,7 @@
 import { DEMO_NOW_HOUR, DEMO_TODAY } from './demo';
-import type { Agreement, Appointment, Area, DispatchRequest, DraftMessage, Job, PartOrder, ShopData, Technician } from './types';
+import type { Agreement, Appointment, Area, DispatchRequest, DraftMessage, Job, PartOrder, PlanningDetails, ShopData, Technician } from './types';
 
-export const money = (value: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
+export const money = (value: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }).format(value);
 export const shortDate = (value: string): string => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`));
 export function daysBetween(from: string, to: string = DEMO_TODAY): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
@@ -24,15 +24,15 @@ export function jobBlocker(job: Job, parts: PartOrder[]): string | null {
   if (job.status === 'completed') return 'Needs invoice';
   return null;
 }
-export interface Metrics { openAr: number; overdueAr: number; readyToInvoice: number; openEstimates: number; lateParts: number; lateDispatch: number; agreementUplift: number; actionCount: number; }
+export interface Metrics { openAr: number; overdueAr: number; readyToInvoice: number; draftApprovals: number; openEstimates: number; lateParts: number; lateDispatch: number; agreementUplift: number; actionCount: number; }
 export function getMetrics(data: ShopData): Metrics {
   const open = data.invoices.filter((i) => i.status === 'sent' || i.status === 'reminder-queued');
   const ready = data.jobs.filter((j) => jobBlocker(j, data.parts) === 'Needs invoice');
   const agreementUplift = data.agreements.reduce((sum, a) => sum + Math.max(0, agreementAnalysis(a).targetPrice - a.revenue), 0);
-  const actionCount = data.jobs.filter((j) => jobBlocker(j, data.parts)).length + open.filter((i) => daysBetween(i.dueOn) > 0).length + data.estimates.filter((e) => (e.status === 'sent' || e.status === 'follow-up-queued') && daysBetween(e.lastContactOn) >= 5).length + data.parts.filter((p) => p.status === 'late').length + data.agreements.filter((a) => agreementAnalysis(a).marginPercent < 35).length + data.dispatchQueue.length;
+  const actionCount = data.jobs.filter((j) => jobBlocker(j, data.parts)).length + open.filter((i) => daysBetween(i.dueOn) > 0).length + data.estimates.filter((e) => (e.status === 'sent' || e.status === 'follow-up-queued') && daysBetween(e.lastContactOn) >= 5).length + data.parts.filter((p) => p.status === 'late').length + data.agreements.filter((a) => agreementAnalysis(a).marginPercent < 35).length + data.invoices.filter((i) => i.status === 'draft').length + data.dispatchQueue.length;
   return {
     openAr: open.reduce((s, i) => s + i.amount, 0), overdueAr: open.filter((i) => daysBetween(i.dueOn) > 0).reduce((s, i) => s + i.amount, 0),
-    readyToInvoice: ready.reduce((s, j) => s + j.amount, 0), openEstimates: data.estimates.filter((e) => e.status === 'sent' || e.status === 'follow-up-queued').reduce((s, e) => s + e.amount, 0),
+    readyToInvoice: ready.reduce((s, j) => s + j.amount, 0), draftApprovals: data.invoices.filter((i) => i.status === 'draft').length, openEstimates: data.estimates.filter((e) => e.status === 'sent' || e.status === 'follow-up-queued').reduce((s, e) => s + e.amount, 0),
     lateParts: data.parts.filter((p) => p.status === 'late').length,
     lateDispatch: data.appointments.filter((a) => a.windowEndHour && a.endHour > a.windowEndHour).length,
     agreementUplift, actionCount,
@@ -67,8 +67,15 @@ export function approveInvoice(data: ShopData, invoiceId: string): ShopData {
 export function queueInvoiceReminder(data: ShopData, invoiceId: string): ShopData {
   const invoice = data.invoices.find((i) => i.id === invoiceId);
   if (!invoice || (invoice.status !== 'sent' && invoice.status !== 'reminder-queued')) throw new Error('Only an open invoice can be followed up.');
-  return withActivity({ ...data, invoices: data.invoices.map((i) => i.id === invoiceId ? { ...i, status: 'reminder-queued', lastContactOn: DEMO_TODAY } : i) }, 'cash', `Reminder for ${invoiceId} queued for office review; nothing was sent.`);
+  return withActivity({ ...data, invoices: data.invoices.map((i) => i.id === invoiceId ? { ...i, status: 'reminder-queued', reminderQueuedOn: DEMO_TODAY } : i) }, 'cash', `Reminder for ${invoiceId} queued for office review; nothing was sent.`);
 }
+export function recordCustomerPo(data: ShopData, jobId: string, reference: string): ShopData {
+  const job = data.jobs.find((j) => j.id === jobId);
+  if (!job || !job.poRequired || job.poReceived) throw new Error('This job has no outstanding customer PO.');
+  if (!reference.trim()) throw new Error('Enter the customer PO reference before recording it.');
+  return withActivity({ ...data, jobs: data.jobs.map((j) => j.id === jobId ? { ...j, poReceived: true, poReference: reference.trim() } : j) }, 'cash', `Customer PO reference recorded for ${jobId} in the demo; job can proceed through invoice approval.`);
+}
+
 export function markPoRequested(data: ShopData, jobId: string): ShopData {
   const job = data.jobs.find((j) => j.id === jobId);
   if (!job || job.poReceived) throw new Error('This job has no outstanding PO request.');
@@ -77,7 +84,7 @@ export function markPoRequested(data: ShopData, jobId: string): ShopData {
 export function queueEstimateFollowup(data: ShopData, estimateId: string): ShopData {
   const estimate = data.estimates.find((e) => e.id === estimateId);
   if (!estimate || (estimate.status !== 'sent' && estimate.status !== 'follow-up-queued')) throw new Error('Estimate is no longer open.');
-  return withActivity({ ...data, estimates: data.estimates.map((e) => e.id === estimateId ? { ...e, status: 'follow-up-queued', lastContactOn: DEMO_TODAY } : e) }, 'estimates', `${estimateId} follow-up queued for office approval; nothing was sent.`);
+  return withActivity({ ...data, estimates: data.estimates.map((e) => e.id === estimateId ? { ...e, status: 'follow-up-queued', followUpQueuedOn: DEMO_TODAY } : e) }, 'estimates', `${estimateId} follow-up queued for office approval; nothing was sent.`);
 }
 export function markEstimateWon(data: ShopData, estimateId: string): ShopData {
   const estimate = data.estimates.find((e) => e.id === estimateId);
@@ -86,8 +93,8 @@ export function markEstimateWon(data: ShopData, estimateId: string): ShopData {
   return withActivity({
     ...data,
     estimates: data.estimates.map((e) => e.id === estimateId ? { ...e, status: 'won' } : e),
-    jobs: [{ id: jobId, customer: estimate.customer, site: 'Site to be confirmed', description: estimate.title, amount: estimate.amount, cost: 0, status: 'ready-to-schedule', poRequired: false, poReceived: false }, ...data.jobs],
-    dispatchQueue: [{ id: `REQ-${jobId}`, jobId, customer: estimate.customer, title: estimate.title, location: 'Site to be confirmed', requiredSkill: 'HVAC', estimatedHours: 4, travelMinutes: 30, dueHour: 17 }, ...data.dispatchQueue],
+    jobs: [{ id: jobId, customer: estimate.customer, site: 'Site to be confirmed', description: estimate.title, amount: estimate.amount, cost: 0, status: 'ready-to-schedule', poRequired: true, poReceived: false }, ...data.jobs],
+    dispatchQueue: [{ id: `REQ-${jobId}`, jobId, customer: estimate.customer, title: estimate.title, location: 'Site to be confirmed', requiredSkill: estimate.requiredSkill || 'Skill to be confirmed', estimatedHours: 4, travelMinutes: 30, dueHour: 17, planningReview: true }, ...data.dispatchQueue],
   }, 'estimates', `${estimateId} marked won; ${jobId} added to dispatch planning.`);
 }
 export function receivePart(data: ShopData, partId: string): ShopData {
@@ -99,9 +106,29 @@ export function receivePart(data: ShopData, partId: string): ShopData {
     ...data,
     parts: data.parts.map((p) => p.id === partId ? { ...p, status: 'received', receivedOn: DEMO_TODAY } : p),
     jobs: data.jobs.map((j) => j.id === part.jobId ? { ...j, status: 'ready-to-schedule' } : j),
-    dispatchQueue: job && shouldQueue ? [{ id: `REQ-${job.id}`, jobId: job.id, customer: job.customer, title: job.description, location: job.site, requiredSkill: 'Refrigeration', estimatedHours: 2, travelMinutes: 30, dueHour: 17 }, ...data.dispatchQueue] : data.dispatchQueue,
+    dispatchQueue: job && shouldQueue ? [{ id: `REQ-${job.id}`, jobId: job.id, customer: job.customer, title: job.description, location: job.site, requiredSkill: part.requiredSkill || 'Skill to be confirmed', estimatedHours: 2, travelMinutes: 30, dueHour: 17, planningReview: part.requiredSkill ? undefined : true }, ...data.dispatchQueue] : data.dispatchQueue,
   }, 'parts', `${part.id} marked received in demo; ${part.jobId} ${job ? 'added to dispatch planning' : 'unblocked'}.`);
 }
+export function confirmDispatchPlanning(data: ShopData, requestId: string, details: PlanningDetails): ShopData {
+  const request = data.dispatchQueue.find((q) => q.id === requestId);
+  if (!request || !request.planningReview || !request.jobId) throw new Error('This request does not need a new planning review.');
+  const site = details.site.trim();
+  if (site.length < 3 || site === 'Site to be confirmed') throw new Error('Confirm the job site before assigning a technician.');
+  if (!Number.isFinite(details.estimatedCost) || details.estimatedCost < 0) throw new Error('Planned job cost must be zero or greater.');
+  if (!details.requiredSkill || !data.technicians.some((t) => t.skills.includes(details.requiredSkill))) throw new Error('Select a required skill from the technician records.');
+  if (!Number.isFinite(details.estimatedHours) || details.estimatedHours <= 0 || details.estimatedHours > 24) throw new Error('Estimated work must be greater than zero and no more than 24 hours.');
+  if (!Number.isFinite(details.travelMinutes) || details.travelMinutes < 0 || details.travelMinutes > 240) throw new Error('Travel time must be between 0 and 240 minutes.');
+  if (!Number.isFinite(details.dueHour) || details.dueHour < 0 || details.dueHour > 23.75) throw new Error('The requested window must be within the day.');
+  if (details.poReceived && (!details.poRequired || !details.poReference.trim())) throw new Error('Record the customer PO reference when a PO is already on file.');
+  const job = data.jobs.find((j) => j.id === request.jobId);
+  if (!job) throw new Error('The accepted job record is missing.');
+  return withActivity({
+    ...data,
+    jobs: data.jobs.map((j) => j.id === request.jobId ? { ...j, site, cost: details.estimatedCost, poRequired: details.poRequired, poReceived: details.poRequired && details.poReceived, poReference: details.poRequired && details.poReceived ? details.poReference.trim() : undefined } : j),
+    dispatchQueue: data.dispatchQueue.map((q) => q.id === requestId ? { ...q, location: site, planningReview: false, requiredSkill: details.requiredSkill, estimatedHours: details.estimatedHours, travelMinutes: details.travelMinutes, dueHour: details.dueHour } : q),
+  }, 'dispatch', `${request.jobId} planning confirmed from ${requestId}; dispatcher approval is still required. No technician was notified.`);
+}
+
 export function queueAgreementReview(data: ShopData, agreementId: string): ShopData {
   const agreement = data.agreements.find((a) => a.id === agreementId);
   if (!agreement) throw new Error('Agreement not found.');
@@ -120,6 +147,8 @@ export function recommendDispatch(request: DispatchRequest, technicians: Technic
 export function assignDispatch(data: ShopData, requestId: string): ShopData {
   const request = data.dispatchQueue.find((q) => q.id === requestId);
   if (!request) throw new Error('Dispatch request not found.');
+  if (request.planningReview) throw new Error('Confirm site, skill, cost, and PO details before assigning this accepted estimate.');
+  if (request.location === 'Site to be confirmed') throw new Error('Confirm the job site before assigning a technician.');
   const recommendation = recommendDispatch(request, data.technicians, data.appointments);
   const appointment: Appointment = { id: `APT-${data.appointments.length + 20}`, techId: recommendation.techId, jobId: request.jobId || request.id, title: request.title, location: request.location, startHour: recommendation.startHour, endHour: recommendation.finishHour, windowEndHour: request.dueHour };
   return withActivity({
@@ -131,16 +160,16 @@ export function assignDispatch(data: ShopData, requestId: string): ShopData {
 }
 
 export function draftInvoice(job: Job): DraftMessage {
-  return { kind: 'invoice', title: `Invoice closeout · ${job.id}`, recipient: `${job.customer} billing contact`, subject: `Service invoice · ${job.id}`, actionLabel: 'Record invoice as issued', body: `Hello,\n\nOur office has prepared the invoice for ${job.description} at ${job.site}. The service reference is ${job.id}, and the invoice total is ${money(job.amount)}.\n\nPlease reply if you need any additional billing references. Our office will attach the actual invoice after approval.\n\nThank you.` };
+  return { kind: 'invoice', title: `Invoice closeout · ${job.id}`, recipient: `${job.customer} billing contact`, subject: `Service invoice · ${job.id}`, actionLabel: job.invoiceId ? 'Record invoice as issued' : 'Create draft invoice', body: `Hello,\n\nWe’re preparing the invoice for ${job.description} at ${job.site}. The job reference is ${job.id}, and the recorded total is ${money(job.amount)}.\n\nPlease reply if you need any additional billing references. Our office will check the invoice before sending it.\n\nThank you.` };
 }
 export function draftPoRequest(job: Job): DraftMessage {
-  return { kind: 'po', title: `PO blocker · ${job.id}`, recipient: `${job.customer} billing contact`, subject: `PO needed to release invoice · ${job.id}`, actionLabel: 'Queue PO request', body: `Hello,\n\n${job.id}, for ${job.description} at ${job.site}, is ready for billing, but our office still needs the customer purchase-order reference.\n\nPlease send the PO number or confirm that one is not required so billing can proceed. No charge is asserted beyond the existing job record of ${money(job.amount)}.\n\nThank you.` };
+  return { kind: 'po', title: `PO blocker · ${job.id}`, recipient: `${job.customer} billing contact`, subject: `Purchase order needed for ${job.id}`, actionLabel: 'Queue PO request', body: `Hello,\n\nCould you send the purchase-order reference for ${job.description} at ${job.site} (${job.id})? Our billing team needs it to prepare the invoice. If no PO is required, please let us know.\n\nThe recorded job amount is ${money(job.amount)}. Our office will check the final invoice before sending it.\n\nThank you.` };
 }
 export function draftReminder(invoice: { id: string; customer: string; amount: number; dueOn: string }): DraftMessage {
-  return { kind: 'reminder', title: `Payment follow-up · ${invoice.id}`, recipient: `${invoice.customer} accounts payable`, subject: `Payment status request · ${invoice.id}`, actionLabel: 'Queue payment reminder', body: `Hello,\n\nOur records show invoice ${invoice.id} for ${money(invoice.amount)} was due on ${shortDate(invoice.dueOn)}.\n\nCould you please confirm its payment status or tell us whether a billing reference is missing? If payment has already been sent, please disregard this note.\n\nThank you.` };
+  return { kind: 'reminder', title: `Payment follow-up · ${invoice.id}`, recipient: `${invoice.customer} accounts payable`, subject: `Payment status request · ${invoice.id}`, actionLabel: 'Queue payment reminder', body: `Hello,\n\nOur records show invoice ${invoice.id} for ${money(invoice.amount)} was due on ${shortDate(invoice.dueOn)}.\n\nCan you confirm its payment status? If a billing reference is missing, let us know. If payment has already been sent, please disregard this note.\n\nThank you.` };
 }
-export function draftEstimate(estimate: { id: string; title: string; amount: number; sentOn: string }): DraftMessage {
-  return { kind: 'estimate', title: `Estimate follow-up · ${estimate.id}`, recipient: 'Customer decision-maker', subject: `Following up on ${estimate.id} · ${estimate.title}`, actionLabel: 'Queue estimate follow-up', body: `Hello,\n\nWe wanted to follow up on estimate ${estimate.id} for ${estimate.title}, sent ${shortDate(estimate.sentOn)} for ${money(estimate.amount)}.\n\nAre there any scope, scheduling, or approval questions our team can answer? If your plans have changed, a quick update is helpful either way.\n\nThank you.` };
+export function draftEstimate(estimate: { id: string; customer: string; title: string; amount: number; sentOn: string }): DraftMessage {
+  return { kind: 'estimate', title: `Estimate follow-up · ${estimate.id}`, recipient: `${estimate.customer} decision-maker`, subject: `Following up on ${estimate.id} · ${estimate.title}`, actionLabel: 'Queue estimate follow-up', body: `Hello,\n\nI’m following up on estimate ${estimate.id} for ${estimate.title}, sent ${shortDate(estimate.sentOn)} for ${money(estimate.amount)}. Would you like to move forward?\n\nIf you have questions about the scope or timing, our office can help. If your plans have changed, a quick update is appreciated.\n\nThank you.` };
 }
 export function draftAgreement(agreement: Agreement): DraftMessage {
   const a = agreementAnalysis(agreement);
@@ -148,8 +177,9 @@ export function draftAgreement(agreement: Agreement): DraftMessage {
 }
 export function buildOwnerDigest(data: ShopData): string {
   const m = getMetrics(data);
-  const lines = ['MARGINDESK · OWNER EXCEPTION DIGEST', 'Synthetic demo · 26 Dec 2026, 10:30 AM', '', 'Cash requiring action', `- ${money(m.readyToInvoice)} ready to draft from completed jobs`, `- ${money(m.overdueAr)} overdue within ${money(m.openAr)} open receivables`, `- ${money(m.openEstimates)} in open estimates`, '', 'Operations', `- ${m.lateParts} late part orders`, `- ${data.dispatchQueue.length} unassigned dispatch requests; ${m.lateDispatch} existing appointment outside its window`, `- ${money(m.agreementUplift)} annualized price gap to the 35% target across agreements below target`, '', 'Next actions'];
+  const lines = ['MARGINDESK · OWNER EXCEPTION DIGEST', 'Synthetic demo · 26 Dec 2026, 10:30 AM', '', 'Cash requiring action', `- ${money(m.readyToInvoice)} ready to draft from completed jobs`, `- ${m.draftApprovals} draft invoices awaiting office approval`, `- ${money(m.overdueAr)} overdue within ${money(m.openAr)} open receivables`, `- ${money(m.openEstimates)} in open estimates`, '', 'Operations', `- ${m.lateParts} late part orders`, `- ${data.dispatchQueue.length} unassigned dispatch requests; ${m.lateDispatch} existing appointment outside its window`, `- ${money(m.agreementUplift)} annualized price gap to the 35% target across agreements below target`, '', 'Next actions'];
   data.jobs.filter((j) => jobBlocker(j, data.parts)).forEach((j) => lines.push(`- ${j.id}: ${jobBlocker(j, data.parts)} · ${j.customer} · ${money(j.amount)}`));
+  data.invoices.filter((i) => i.status === 'draft').forEach((i) => lines.push(`- ${i.id} for ${i.jobId}: draft invoice; office approval required · ${i.customer} · ${money(i.amount)}`));
   data.invoices.filter((i) => i.status !== 'draft' && i.status !== 'paid' && daysBetween(i.dueOn) > 0).forEach((i) => lines.push(`- ${i.id}: overdue ${daysBetween(i.dueOn)} days · ${i.customer} · ${money(i.amount)}`));
   data.parts.filter((p) => p.status === 'late').forEach((p) => lines.push(`- ${p.id}: ${p.vendor} · ${p.item} · ${p.jobId}`));
   lines.push('', 'Draft actions queued in this demo', ...data.activities.slice(0, 6).map((a) => `- ${a.text}`), '', 'All records are synthetic. No message has been sent, no accounting record changed, and no technician has been dispatched by this demo.'); return lines.join('\n');

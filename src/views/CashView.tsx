@@ -1,8 +1,12 @@
 import { daysBetween, jobBlocker, money, shortDate, draftInvoice, draftPoRequest, draftReminder } from '../domain';
-import type { DraftMessage, ShopData } from '../types';
+import type { DraftMessage, Job, ShopData } from '../types';
 import { EmptyState, SectionHeader, Status, ViewHeader } from '../ui';
 
-export function CashView({ data, openDraft }: { data: ShopData; openDraft: (draft: DraftMessage) => void }) {
+function PoReceipt({ job, recordPo }: { job: Job; recordPo: (jobId: string, reference: string) => void }) {
+  return <details className="record-po"><summary>Record customer PO</summary><form onSubmit={(event) => { event.preventDefault(); recordPo(job.id, new FormData(event.currentTarget).get('poReference')?.toString() || ''); }}><label>Customer PO reference<input name="poReference" aria-label={`Customer PO reference for ${job.id}`} required autoComplete="off" placeholder="Enter the supplied reference"/></label><button className="table-action" type="submit">Save customer PO</button><small>Records the reference in this demo only; does not issue the invoice.</small></form></details>;
+}
+
+export function CashView({ data, openDraft, recordPo }: { data: ShopData; openDraft: (draft: DraftMessage) => void; recordPo: (jobId: string, reference: string) => void }) {
   const ready = data.jobs.filter((j) => jobBlocker(j, data.parts) === 'Needs invoice');
   const blocked = data.jobs.filter((j) => jobBlocker(j, data.parts) === 'Needs customer PO');
   const drafts = data.jobs.filter((j) => j.invoiceId && data.invoices.some((i) => i.id === j.invoiceId && i.status === 'draft'));
@@ -11,7 +15,7 @@ export function CashView({ data, openDraft }: { data: ShopData; openDraft: (draf
   return <><ViewHeader eyebrow="01 · CASH & CLOSEOUT" title="Move finished work to cash." description="Find stopped billing and prepare the next action. Nothing touches accounting without office approval."/>
     <section className="panel"><SectionHeader title="Completed jobs" detail="Job amount is used as the billing amount. Parts and customer PO blockers are checked first." badge={`${ready.length + blocked.length} need action`}/>
       {ready.length + blocked.length === 0 ? <EmptyState title="No closeout exceptions" detail="New completed jobs will appear here if billing is blocked."/> : <div className="data-table"><div className="tr header"><span>Job / customer</span><span>Scope</span><span>Completed</span><span>Amount</span><span>Status / action</span></div>
-        {[...ready, ...blocked].map((job) => <div className="tr" key={job.id}><span data-label="Job"><strong>{job.id}</strong><small>{job.customer} · {job.site}</small></span><span data-label="Scope">{job.description}</span><span data-label="Completed">{shortDate(job.completedOn!)}</span><span data-label="Amount" className="amount">{money(job.amount)}</span><span data-label="Action"><Status tone={job.poRequired && !job.poReceived ? 'warn' : 'good'}>{jobBlocker(job, data.parts)}</Status><button className="table-action" onClick={() => openDraft(job.poRequired && !job.poReceived ? draftPoRequest(job) : draftInvoice(job))}>{job.poRequired && !job.poReceived ? 'Resolve blocker →' : 'Prepare invoice →'}</button></span></div>)}
+        {[...ready, ...blocked].map((job) => <div className="tr" key={job.id}><span data-label="Job"><strong>{job.id}</strong><small>{job.customer} · {job.site}</small></span><span data-label="Scope">{job.description}</span><span data-label="Completed">{shortDate(job.completedOn!)}</span><span data-label="Amount" className="amount">{money(job.amount)}</span><span data-label="Action"><Status tone={job.poRequired && !job.poReceived ? 'warn' : 'good'}>{jobBlocker(job, data.parts)}</Status><button className="table-action" onClick={() => openDraft(job.poRequired && !job.poReceived ? draftPoRequest(job) : draftInvoice(job))}>{job.poRequired && !job.poReceived ? 'Prepare PO request →' : 'Prepare invoice →'}</button>{job.poRequired && !job.poReceived && <PoReceipt job={job} recordPo={recordPo}/>}</span></div>)}
       </div>}
     </section>
     {drafts.length > 0 && <section className="panel"><SectionHeader title="Draft invoices awaiting approval" detail="Recorded only in this demo, not issued to an accounting system."/>

@@ -7,10 +7,11 @@ type AttentionRow = { area: Area; id: string; title: string; detail: string; amo
 function attention(data: ShopData): AttentionRow[] {
   return [
     ...data.jobs.filter((j) => jobBlocker(j, data.parts)).map((j): AttentionRow => ({ area: 'cash', id: j.id, title: j.customer, detail: `${jobBlocker(j, data.parts)} · ${j.description}`, amount: money(j.amount), tone: j.status === 'completed' ? 'warn' : 'bad' })),
+    ...data.invoices.filter((i) => i.status === 'draft').map((i): AttentionRow => ({ area: 'cash', id: i.id, title: i.customer, detail: `Draft invoice for ${i.jobId}; office approval required`, amount: money(i.amount), tone: 'warn' })),
     ...data.invoices.filter((i) => i.status !== 'paid' && i.status !== 'draft' && daysBetween(i.dueOn) > 0).map((i): AttentionRow => ({ area: 'cash', id: i.id, title: i.customer, detail: `Payment ${daysBetween(i.dueOn)} days overdue`, amount: money(i.amount), tone: 'bad' })),
     ...data.parts.filter((p) => p.status === 'late').map((p): AttentionRow => ({ area: 'parts', id: p.id, title: p.vendor, detail: `${p.item} · ${p.jobId} waiting`, amount: money(p.cost), tone: 'bad' })),
     ...data.dispatchQueue.map((q): AttentionRow => ({ area: 'dispatch', id: q.id, title: q.customer, detail: q.title, tone: q.dueHour <= 14 ? 'bad' : 'warn' })),
-    ...data.estimates.filter((e) => e.status === 'sent' && daysBetween(e.lastContactOn) >= 5).map((e): AttentionRow => ({ area: 'estimates', id: e.id, title: e.customer, detail: `No contact in ${daysBetween(e.lastContactOn)} days`, amount: money(e.amount), tone: 'warn' })),
+    ...data.estimates.filter((e) => (e.status === 'sent' || e.status === 'follow-up-queued') && daysBetween(e.lastContactOn) >= 5).map((e): AttentionRow => ({ area: 'estimates', id: e.id, title: e.customer, detail: `Last customer contact ${daysBetween(e.lastContactOn)} days ago${e.status === 'follow-up-queued' ? ' · follow-up awaiting office review' : ''}`, amount: money(e.amount), tone: 'warn' })),
     ...data.agreements.filter((a) => agreementAnalysis(a).marginPercent < 35).map((a): AttentionRow => ({ area: 'agreements', id: a.id, title: a.customer, detail: `${agreementAnalysis(a).marginPercent}% gross margin below target`, amount: money(a.revenue), tone: a.revenue < agreementAnalysis(a).cost ? 'bad' : 'warn' })),
   ];
 }

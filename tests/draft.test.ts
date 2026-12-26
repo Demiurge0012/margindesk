@@ -33,10 +33,28 @@ describe('protected drafting API', () => {
     vi.stubEnv('MARGINDESK_ACCESS_CODE', code); vi.stubEnv('OPENAI_API_KEY', 'unit-test-secret');
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ output_text: JSON.stringify({ body: 'Please review your invoice.' }) }) })));
     const { req, res, result } = harness(); await handler(req, res);
-    expect(result().status).toBe(502); expect(result().response.error).toContain('identifier was dropped');
+    expect(result().status).toBe(502); expect(result().response.error).toContain('original draft preserved');
   });
   it('does not claim live AI when no provider key is configured', async () => {
     vi.stubEnv('MARGINDESK_ACCESS_CODE', code); const { req, res, result } = harness();
     await handler(req, res); expect(result().status).toBe(503); expect(result().response.error).toContain('not configured');
+  });
+  it.each([
+    { original: 'Invoice INV-1055 for $4,200 on December 26, 2026.', revised: 'Invoice INV-1999 for $4,200 on December 26, 2026.' },
+    { original: 'Invoice INV-1055 for $4,200 on December 26, 2026.', revised: 'Invoice INV-1055 for $4,199 on December 26, 2026.' },
+    { original: 'Invoice INV-1055 for $4,200 on December 26, 2026.', revised: 'Invoice INV-1055 for $4,200 on December 27, 2026.' },
+    { original: 'JOB-2378 requires 2 hours on site.', revised: 'JOB-2378 requires 3 hours on site.' },
+  ])('rejects an AI-altered fact instead of applying its wording', async ({ original, revised }) => {
+    vi.stubEnv('MARGINDESK_ACCESS_CODE', code); vi.stubEnv('OPENAI_API_KEY', 'unit-test-secret');
+    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ output_text: JSON.stringify({ body: revised }) }) })); vi.stubGlobal('fetch', fetch);
+    const { req, res, result } = harness({ ...request, body: original });
+    await handler(req, res);
+    expect(result().status).toBe(502); expect(result().response.error).toContain('original draft preserved'); expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('keeps agreement drafts explicitly internal even when AI suggests removing the label', async () => {
+    vi.stubEnv('MARGINDESK_ACCESS_CODE', code); vi.stubEnv('OPENAI_API_KEY', 'unit-test-secret');
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ output_text: JSON.stringify({ body: 'AGR-103 price proposal.' }) }) })));
+    const { req, res, result } = harness({ ...request, kind: 'agreement', body: 'Internal proposal only — not a customer notice.\nAGR-103 price proposal.' });
+    await handler(req, res); expect(result().status).toBe(502); expect(result().response.error).toContain('Internal review status changed');
   });
 });
